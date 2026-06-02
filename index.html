@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>오목 GOMOKU — 사용자 vs AI</title>
+  <meta name="description" content="10x10 보드에서 AI와 대결하는 오목 게임. 가로·세로·대각선으로 5개를 먼저 놓으면 승리!" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-deep:    #0a0a18;
+      --bg-panel:   #12122a;
+      --accent:     #f5c842;
+      --accent2:    #ff8c42;
+      --glow:       rgba(245,200,66,.55);
+      --white:      #f0f0f0;
+      --stone-b:    #1a1a2e;
+      --stone-w:    #e8e8e8;
+      --board-bg:   #c4933f;
+      --board-line: #7a5a20;
+      --trans:      .45s cubic-bezier(.4,0,.2,1);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg-deep);
+      font-family: 'Noto Sans KR', sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ─── SCENE SYSTEM ─────────────────────────────── */
+    .scene {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none;
+      transition: opacity var(--trans), transform var(--trans);
+      transform: scale(.97);
+    }
+    .scene.active {
+      opacity: 1; pointer-events: all;
+      transform: scale(1);
+    }
+
+    /* ─── PARTICLES CANVAS ─────────────────────────── */
+    #particles-canvas {
+      position: fixed; inset: 0;
+      pointer-events: none; z-index: 0;
+    }
+
+    /* ═══════════════════════════════════════════════
+       INTRO SCREEN
+    ═══════════════════════════════════════════════ */
+    #scene-intro {
+      flex-direction: column; gap: 2.4rem;
+      z-index: 10;
+    }
+
+    .intro-glow-ring {
+      position: absolute;
+      width: 520px; height: 520px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(245,200,66,.18) 0%, transparent 70%);
+      animation: pulseRing 3s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes pulseRing {
+      0%,100% { transform: scale(1); opacity: .7; }
+      50%      { transform: scale(1.12); opacity: 1; }
+    }
+
+    .intro-board-preview {
+      display: grid;
+      grid-template-columns: repeat(5,18px);
+      grid-template-rows:    repeat(5,18px);
+      gap: 4px; opacity: .22;
+      margin-bottom: .5rem;
+    }
+    .intro-board-preview span {
+      width: 18px; height: 18px; border-radius: 50%;
+    }
+    .intro-board-preview span.b { background: var(--stone-b); border: 1px solid #555; }
+    .intro-board-preview span.w { background: var(--stone-w); border: 1px solid #aaa; }
+    .intro-board-preview span.e { background: transparent; border: 1px solid #444; }
+
+    .intro-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(2.8rem, 6vw, 5rem);
+      font-weight: 900;
+      letter-spacing: .12em;
+      background: linear-gradient(135deg, #f5c842 0%, #ff8c42 50%, #f5c842 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 28px rgba(245,200,66,.7));
+      text-align: center;
+      animation: titleShimmer 4s linear infinite;
+      background-size: 200% 200%;
+    }
+    @keyframes titleShimmer {
+      0%   { background-position: 0% 50%; }
+      50%  { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    .intro-sub {
+      color: rgba(240,240,240,.6);
+      font-size: 1rem;
+      text-align: center;
+      letter-spacing: .05em;
+    }
+
+    .btn-start {
+      position: relative;
+      padding: 1.1rem 3.2rem;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: .15em;
+      color: var(--bg-deep);
+      background: linear-gradient(135deg, #f5c842, #ff8c42);
+      border: none; border-radius: 50px;
+      cursor: pointer;
+      box-shadow: 0 0 30px rgba(245,200,66,.5), 0 6px 24px rgba(0,0,0,.5);
+      transition: transform .2s, box-shadow .2s;
+      overflow: hidden;
+    }
+    .btn-start::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,.3), transparent);
+      border-radius: inherit;
+    }
+    .btn-start:hover {
+      transform: translateY(-3px) scale(1.04);
+      box-shadow: 0 0 50px rgba(245,200,66,.75), 0 10px 32px rgba(0,0,0,.6);
+    }
+    .btn-start:active { transform: scale(.97); }
+    .btn-start.pulse {
+      animation: btnPulse 2s ease-in-out infinite;
+    }
+    @keyframes btnPulse {
+      0%,100% { box-shadow: 0 0 30px rgba(245,200,66,.5), 0 6px 24px rgba(0,0,0,.5); }
+      50%      { box-shadow: 0 0 60px rgba(245,200,66,.9), 0 6px 24px rgba(0,0,0,.5); }
+    }
+
+    /* ═══════════════════════════════════════════════
+       GAME SCREEN
+    ═══════════════════════════════════════════════ */
+    #scene-game {
+      flex-direction: column;
+      gap: 1.2rem;
+      z-index: 10;
+    }
+
+    .game-header {
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; max-width: 700px;
+      padding: 0 .5rem;
+    }
+
+    .game-title-sm {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #f5c842, #ff8c42);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 8px rgba(245,200,66,.5));
+    }
+
+    .turn-indicator {
+      display: flex; align-items: center; gap: .6rem;
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 40px;
+      padding: .45rem 1.1rem;
+      backdrop-filter: blur(8px);
+      transition: all .3s;
+    }
+    .turn-stone {
+      width: 22px; height: 22px; border-radius: 50%;
+      box-shadow: 0 2px 8px rgba(0,0,0,.5);
+      transition: background .3s;
+    }
+    .turn-stone.black {
+      background: radial-gradient(circle at 35% 30%, #555, #111);
+      border: 1px solid #444;
+    }
+    .turn-stone.white {
+      background: radial-gradient(circle at 35% 30%, #fff, #bbb);
+      border: 1px solid #ccc;
+    }
+    .turn-text {
+      font-size: .85rem;
+      font-weight: 700;
+      color: var(--white);
+      white-space: nowrap;
+    }
+
+    .ai-thinking {
+      display: inline-flex; align-items: center; gap: .4rem;
+    }
+    .spinner {
+      width: 14px; height: 14px;
+      border: 2px solid rgba(245,200,66,.3);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* board wrapper */
+    .board-wrapper {
+      position: relative;
+      border-radius: 12px;
+      box-shadow:
+        0 0 0 3px #7a5a20,
+        0 0 0 6px #5a3f10,
+        0 20px 60px rgba(0,0,0,.7),
+        inset 0 0 30px rgba(0,0,0,.2);
+      overflow: hidden;
+    }
+
+    #game-canvas {
+      display: block;
+      cursor: crosshair;
+    }
+
+    /* ═══════════════════════════════════════════════
+       RESULT SCREEN
+    ═══════════════════════════════════════════════ */
+    #scene-result {
+      flex-direction: column; gap: 2rem;
+      z-index: 10;
+    }
+
+    #result-fireworks {
+      position: fixed; inset: 0;
+      pointer-events: none; z-index: 5;
+    }
+
+    .result-card {
+      position: relative;
+      background: rgba(18,18,42,.85);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 24px;
+      padding: 3rem 4rem;
+      text-align: center;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 30px 80px rgba(0,0,0,.6);
+      overflow: hidden;
+    }
+    .result-card::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: var(--result-glow, radial-gradient(circle at 50% 0%, rgba(245,200,66,.15), transparent 60%));
+      pointer-events: none;
+    }
+
+    .result-emoji {
+      font-size: 4.5rem;
+      display: block;
+      margin-bottom: .8rem;
+      animation: bounceIn .6s cubic-bezier(.175,.885,.32,1.275);
+    }
+    @keyframes bounceIn {
+      0%   { transform: scale(0) rotate(-15deg); opacity: 0; }
+      60%  { transform: scale(1.2) rotate(5deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .result-heading {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 900;
+      letter-spacing: .08em;
+      color: var(--white);
+      margin-bottom: .5rem;
+      text-shadow: 0 0 30px var(--result-color, var(--accent));
+    }
+
+    .result-sub {
+      color: rgba(240,240,240,.55);
+      font-size: .95rem;
+      margin-bottom: 2rem;
+    }
+
+    .btn-restart {
+      padding: .9rem 2.8rem;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      color: var(--bg-deep);
+      background: linear-gradient(135deg, #f5c842, #ff8c42);
+      border: none; border-radius: 50px;
+      cursor: pointer;
+      box-shadow: 0 0 24px rgba(245,200,66,.4), 0 6px 20px rgba(0,0,0,.4);
+      transition: transform .2s, box-shadow .2s;
+    }
+    .btn-restart:hover {
+      transform: translateY(-3px) scale(1.04);
+      box-shadow: 0 0 44px rgba(245,200,66,.7), 0 10px 28px rgba(0,0,0,.5);
+    }
+    .btn-restart:active { transform: scale(.97); }
+
+    /* score badges */
+    .score-row {
+      display: flex; gap: 1.5rem; justify-content: center;
+      margin-bottom: 1.5rem;
+    }
+    .score-badge {
+      display: flex; flex-direction: column; align-items: center;
+      gap: .4rem;
+    }
+    .score-stone {
+      width: 36px; height: 36px; border-radius: 50%;
+    }
+    .score-stone.black {
+      background: radial-gradient(circle at 35% 30%, #666, #111);
+      border: 2px solid #444;
+      box-shadow: 0 4px 12px rgba(0,0,0,.6);
+    }
+    .score-stone.white {
+      background: radial-gradient(circle at 35% 30%, #fff, #bbb);
+      border: 2px solid #ddd;
+      box-shadow: 0 4px 12px rgba(0,0,0,.4);
+    }
+    .score-label {
+      font-size: .78rem;
+      color: rgba(255,255,255,.5);
+      letter-spacing: .04em;
+    }
+    .score-name {
+      font-size: .95rem;
+      font-weight: 700;
+      color: var(--white);
+    }
+
+    /* ─── responsive ─────────────────────────────── */
+    @media (max-height: 700px) {
+      #scene-game { gap: .6rem; }
+      .game-header { max-width: 560px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Ambient particle background -->
+<canvas id="particles-canvas"></canvas>
+
+<!-- Fireworks canvas for result screen -->
+<canvas id="result-fireworks"></canvas>
+
+<!-- ══════════ INTRO SCREEN ══════════ -->
+<section id="scene-intro" class="scene active" role="main">
+  <div class="intro-glow-ring"></div>
+
+  <h1 class="intro-title">오목&nbsp;&nbsp;GOMOKU</h1>
+  <p class="intro-sub">10×10 보드 · 가로·세로·대각선 5개 먼저 연결하면 승리</p>
+
+  <button id="btn-start" class="btn-start pulse" aria-label="게임 시작">
+    ▶ &nbsp;게임 시작
+  </button>
+</section>
+
+<!-- ══════════ GAME SCREEN ══════════ -->
+<section id="scene-game" class="scene" aria-label="게임 화면">
+  <div class="game-header">
+    <span class="game-title-sm">GOMOKU</span>
+
+    <div class="turn-indicator" id="turn-indicator" aria-live="polite">
+      <div class="turn-stone black" id="turn-stone"></div>
+      <span class="turn-text" id="turn-text">당신의 차례</span>
+    </div>
+  </div>
+
+  <div class="board-wrapper">
+    <canvas id="game-canvas" aria-label="오목 게임 보드"></canvas>
+  </div>
+</section>
+
+<!-- ══════════ RESULT SCREEN ══════════ -->
+<section id="scene-result" class="scene" aria-label="게임 결과">
+  <div class="result-card" id="result-card">
+    <span class="result-emoji" id="result-emoji">🏆</span>
+    <h2 class="result-heading" id="result-heading">당신이 이겼습니다!</h2>
+    <p  class="result-sub"    id="result-sub">축하합니다! AI를 물리쳤어요.</p>
+
+    <div class="score-row">
+      <div class="score-badge">
+        <div class="score-stone black"></div>
+        <span class="score-name">YOU</span>
+        <span class="score-label">흑돌</span>
+      </div>
+      <div class="score-badge">
+        <div class="score-stone white"></div>
+        <span class="score-name">AI</span>
+        <span class="score-label">백돌</span>
+      </div>
+    </div>
+
+    <button id="btn-restart" class="btn-restart" aria-label="다시 하기">
+      ↺ &nbsp;다시 하기
+    </button>
+  </div>
+</section>
+
+<script>
+/* ════════════════════════════════════════════════════════
+   PARTICLE BACKGROUND
+════════════════════════════════════════════════════════ */
+(function () {
+  const c = document.getElementById('particles-canvas');
+  const ctx = c.getContext('2d');
+  let W, H, stars = [];
+
+  function resize() {
+    W = c.width  = window.innerWidth;
+    H = c.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  for (let i = 0; i < 120; i++) {
+    stars.push({
+      x: Math.random() * 1920,
+      y: Math.random() * 1080,
+      r: Math.random() * 1.3 + .2,
+      a: Math.random(),
+      da: (Math.random() - .5) * .006,
+      dx: (Math.random() - .5) * .15,
+      dy: (Math.random() - .5) * .08,
+    });
+  }
+
+  function tick() {
+    ctx.clearRect(0, 0, W, H);
+    stars.forEach(s => {
+      s.x += s.dx; s.y += s.dy;
+      s.a = Math.max(.05, Math.min(1, s.a + s.da));
+      if (s.a <= .05 || s.a >= 1) s.da *= -1;
+      if (s.x < 0) s.x = W; if (s.x > W) s.x = 0;
+      if (s.y < 0) s.y = H; if (s.y > H) s.y = 0;
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(245,200,66,${s.a * .7})`;
+      ctx.fill();
+    });
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+
+/* ════════════════════════════════════════════════════════
+   SCENE MANAGER
+════════════════════════════════════════════════════════ */
+const scenes = {
+  intro:  document.getElementById('scene-intro'),
+  game:   document.getElementById('scene-game'),
+  result: document.getElementById('scene-result'),
+};
+
+function showScene(name) {
+  Object.entries(scenes).forEach(([k, el]) => {
+    el.classList.toggle('active', k === name);
+  });
+}
+
+/* ════════════════════════════════════════════════════════
+   GAME CONSTANTS & STATE
+════════════════════════════════════════════════════════ */
+const COLS = 10, ROWS = 10;
+const EMPTY = 0, BLACK = 1, WHITE = 2; // BLACK = player, WHITE = AI
+const CELL  = 54;   // pixels per cell
+const MARGIN = 36;  // board margin
+const BOARD_PX = MARGIN * 2 + CELL * (COLS - 1);
+
+const canvas = document.getElementById('game-canvas');
+const gctx   = canvas.getContext('2d');
+canvas.width  = BOARD_PX;
+canvas.height = BOARD_PX;
+
+let board       = [];
+let currentTurn = BLACK;  // BLACK always starts
+let gameOver    = false;
+let winLine     = null;   // [{r,c}, …] 5 winning cells
+let playerEnabled = true;
+
+function initBoard() {
+  board = Array.from({length: ROWS}, () => Array(COLS).fill(EMPTY));
+  currentTurn  = BLACK;
+  gameOver     = false;
+  winLine      = null;
+  playerEnabled = true;
+}
+
+/* ════════════════════════════════════════════════════════
+   RENDERING
+════════════════════════════════════════════════════════ */
+function drawBoard() {
+  // Wood background
+  const grad = gctx.createRadialGradient(
+    BOARD_PX/2, BOARD_PX/2, 20,
+    BOARD_PX/2, BOARD_PX/2, BOARD_PX * .8
+  );
+  grad.addColorStop(0, '#d4a455');
+  grad.addColorStop(.5,'#c4933f');
+  grad.addColorStop(1, '#a07020');
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, BOARD_PX, BOARD_PX);
+
+  // Wood grain lines
+  gctx.save();
+  gctx.globalAlpha = .07;
+  gctx.strokeStyle = '#5a3800';
+  gctx.lineWidth = 1;
+  for (let i = 0; i < 22; i++) {
+    const y = i * (BOARD_PX / 18) - 20;
+    gctx.beginPath();
+    gctx.moveTo(0, y + Math.sin(i) * 8);
+    gctx.bezierCurveTo(
+      BOARD_PX * .3, y + Math.sin(i+1)*6,
+      BOARD_PX * .7, y + Math.sin(i+2)*6,
+      BOARD_PX,      y + Math.sin(i+3)*8
+    );
+    gctx.stroke();
+  }
+  gctx.restore();
+
+  // Grid lines
+  gctx.strokeStyle = 'rgba(90,60,10,.65)';
+  gctx.lineWidth   = 1;
+  for (let i = 0; i < COLS; i++) {
+    const x = MARGIN + i * CELL;
+    gctx.beginPath();
+    gctx.moveTo(x, MARGIN); gctx.lineTo(x, MARGIN + (ROWS-1)*CELL);
+    gctx.stroke();
+  }
+  for (let j = 0; j < ROWS; j++) {
+    const y = MARGIN + j * CELL;
+    gctx.beginPath();
+    gctx.moveTo(MARGIN, y); gctx.lineTo(MARGIN + (COLS-1)*CELL, y);
+    gctx.stroke();
+  }
+
+  // Star points (center + 4 corners of inner grid)
+  const stars = [[4,4],[4,4]]; // just center for 10x10
+  [[2,2],[2,7],[7,2],[7,7],[4,4]].forEach(([r,c]) => {
+    const x = MARGIN + c * CELL, y = MARGIN + r * CELL;
+    gctx.beginPath();
+    gctx.arc(x, y, 3.5, 0, Math.PI*2);
+    gctx.fillStyle = 'rgba(90,60,10,.7)';
+    gctx.fill();
+  });
+
+  // Stones
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c] !== EMPTY) drawStone(r, c, board[r][c]);
+    }
+  }
+
+  // Win line highlight
+  if (winLine) drawWinLine();
+}
+
+function drawStone(r, c, player) {
+  const x = MARGIN + c * CELL;
+  const y = MARGIN + r * CELL;
+  const R = CELL * .42;
+
+  // Shadow
+  gctx.save();
+  gctx.shadowColor = 'rgba(0,0,0,.55)';
+  gctx.shadowBlur  = 10;
+  gctx.shadowOffsetX = 3; gctx.shadowOffsetY = 4;
+
+  // Stone base gradient
+  const sg = gctx.createRadialGradient(x - R*.3, y - R*.3, R*.05, x, y, R);
+  if (player === BLACK) {
+    sg.addColorStop(0, '#6a6a7a');
+    sg.addColorStop(.4,'#2a2a3e');
+    sg.addColorStop(1, '#0d0d1e');
+  } else {
+    sg.addColorStop(0, '#ffffff');
+    sg.addColorStop(.4,'#d8d8d8');
+    sg.addColorStop(1, '#a8a8b0');
+  }
+  gctx.beginPath();
+  gctx.arc(x, y, R, 0, Math.PI*2);
+  gctx.fillStyle = sg;
+  gctx.fill();
+  gctx.restore();
+
+  // Highlight gloss
+  const hg = gctx.createRadialGradient(x - R*.35, y - R*.35, 0, x - R*.1, y - R*.1, R*.7);
+  hg.addColorStop(0, player === BLACK ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.65)');
+  hg.addColorStop(1, 'transparent');
+  gctx.beginPath();
+  gctx.arc(x, y, R, 0, Math.PI*2);
+  gctx.fillStyle = hg;
+  gctx.fill();
+
+  // Rim
+  gctx.beginPath();
+  gctx.arc(x, y, R, 0, Math.PI*2);
+  gctx.strokeStyle = player === BLACK ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.2)';
+  gctx.lineWidth = .8;
+  gctx.stroke();
+}
+
+function drawWinLine() {
+  if (!winLine || winLine.length < 2) return;
+  const first = winLine[0], last  = winLine[winLine.length-1];
+  const x1 = MARGIN + first.c * CELL, y1 = MARGIN + first.r * CELL;
+  const x2 = MARGIN + last.c  * CELL, y2 = MARGIN + last.r  * CELL;
+
+  // Glowing line
+  gctx.save();
+  gctx.lineCap = 'round';
+  gctx.shadowColor = '#ff4444';
+  gctx.shadowBlur  = 18;
+  gctx.strokeStyle = 'rgba(255,80,80,.9)';
+  gctx.lineWidth   = 5;
+  gctx.beginPath();
+  gctx.moveTo(x1, y1); gctx.lineTo(x2, y2);
+  gctx.stroke();
+  gctx.restore();
+
+  // Winning stones pulse
+  winLine.forEach(({r, c}) => {
+    const x = MARGIN + c * CELL, y = MARGIN + r * CELL;
+    gctx.beginPath();
+    gctx.arc(x, y, CELL * .48, 0, Math.PI*2);
+    gctx.strokeStyle = 'rgba(255,80,80,.6)';
+    gctx.lineWidth   = 3;
+    gctx.stroke();
+  });
+}
+
+/* ════════════════════════════════════════════════════════
+   WIN CHECK
+════════════════════════════════════════════════════════ */
+const DIRS = [[0,1],[1,0],[1,1],[1,-1]];
+
+function checkWin(player) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c] !== player) continue;
+      for (const [dr, dc] of DIRS) {
+        let cells = [{r, c}];
+        for (let k = 1; k < 5; k++) {
+          const nr = r + dr*k, nc = c + dc*k;
+          if (nr<0||nr>=ROWS||nc<0||nc>=COLS||board[nr][nc]!==player) break;
+          cells.push({r: nr, c: nc});
+        }
+        if (cells.length === 5) return cells;
+      }
+    }
+  }
+  return null;
+}
+
+function isDraw() {
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (board[r][c] === EMPTY) return false;
+  return true;
+}
+
+/* ════════════════════════════════════════════════════════
+   AI — HEURISTIC SCORING
+════════════════════════════════════════════════════════ */
+// Pattern scoring: [consecutive, openEnds] -> score
+function scorePattern(count, open) {
+  if (count >= 5) return 1e8;
+  if (count === 4) return open >= 1 ? 50000 : 3000;
+  if (count === 3) return open === 2 ? 8000  : open === 1 ? 500 : 0;
+  if (count === 2) return open === 2 ? 300   : open === 1 ? 50  : 0;
+  if (count === 1) return open === 2 ? 10    : 0;
+  return 0;
+}
+
+function evaluateCell(r, c, player) {
+  let total = 0;
+  for (const [dr, dc] of DIRS) {
+    let cnt  = 1;
+    let open = 0;
+    // forward
+    let nr = r+dr, nc = c+dc;
+    while (nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&board[nr][nc]===player) { cnt++; nr+=dr; nc+=dc; }
+    if (nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&board[nr][nc]===EMPTY) open++;
+    // backward
+    nr = r-dr; nc = c-dc;
+    while (nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&board[nr][nc]===player) { cnt++; nr-=dr; nc-=dc; }
+    if (nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&board[nr][nc]===EMPTY) open++;
+    total += scorePattern(cnt, open);
+  }
+  return total;
+}
+
+function aiMove() {
+  let bestScore = -Infinity, bestR = -1, bestC = -1;
+
+  // Collect candidate cells (empty cells near existing stones)
+  const candidates = new Set();
+  const RANGE = 2;
+
+  let hasStones = false;
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (board[r][c] !== EMPTY) { hasStones = true; break; }
+
+  if (!hasStones) {
+    // First move: center area
+    const cr = Math.floor(ROWS/2), cc = Math.floor(COLS/2);
+    const off = [-1,0,1];
+    for (const dr of off) for (const dc of off)
+      candidates.add(`${cr+dr},${cc+dc}`);
+  } else {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (board[r][c] === EMPTY) continue;
+        for (let dr = -RANGE; dr <= RANGE; dr++) {
+          for (let dc = -RANGE; dc <= RANGE; dc++) {
+            const nr = r+dr, nc = c+dc;
+            if (nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&board[nr][nc]===EMPTY)
+              candidates.add(`${nr},${nc}`);
+          }
+        }
+      }
+    }
+  }
+
+  for (const key of candidates) {
+    const [r, c] = key.split(',').map(Number);
+    if (board[r][c] !== EMPTY) continue;
+
+    // Attack score (place AI stone)
+    board[r][c] = WHITE;
+    const attackScore = evaluateCell(r, c, WHITE);
+    board[r][c] = EMPTY;
+
+    // Defense score (block player)
+    board[r][c] = BLACK;
+    const defScore = evaluateCell(r, c, BLACK);
+    board[r][c] = EMPTY;
+
+    // Combined: attack weighted slightly higher, defense critical
+    const score = Math.max(attackScore * 1.1, defScore * 1.05) +
+                  (attackScore > defScore ? attackScore * .05 : defScore * .05);
+
+    if (score > bestScore) {
+      bestScore = score; bestR = r; bestC = c;
+    }
+  }
+
+  // Fallback: random empty cell
+  if (bestR === -1) {
+    const empty = [];
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++)
+        if (board[r][c] === EMPTY) empty.push([r,c]);
+    if (empty.length) [bestR, bestC] = empty[Math.floor(Math.random()*empty.length)];
+  }
+
+  return bestR !== -1 ? [bestR, bestC] : null;
+}
+
+/* ════════════════════════════════════════════════════════
+   TURN INDICATOR UPDATE
+════════════════════════════════════════════════════════ */
+const turnStone = document.getElementById('turn-stone');
+const turnText  = document.getElementById('turn-text');
+
+function updateTurnUI(thinking = false) {
+  if (currentTurn === BLACK) {
+    turnStone.className = 'turn-stone black';
+    turnText.innerHTML  = '당신의 차례';
+  } else {
+    turnStone.className = 'turn-stone white';
+    turnText.innerHTML  = thinking
+      ? '<span class="ai-thinking"><span class="spinner"></span> AI 생각 중…</span>'
+      : 'AI 차례';
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   PLACE STONE + GAME FLOW
+════════════════════════════════════════════════════════ */
+function placeStone(r, c, player) {
+  board[r][c] = player;
+  drawBoard();
+
+  const line = checkWin(player);
+  if (line) {
+    winLine = line;
+    drawBoard();
+    setTimeout(() => endGame(player), 500);
+    return true;
+  }
+  if (isDraw()) {
+    setTimeout(() => endGame(null), 400);
+    return true;
+  }
+  return false;
+}
+
+function playerPlace(r, c) {
+  if (!playerEnabled || gameOver || board[r][c] !== EMPTY || currentTurn !== BLACK) return;
+  playerEnabled = false;
+
+  if (placeStone(r, c, BLACK)) return;
+
+  // AI turn
+  currentTurn = WHITE;
+  updateTurnUI(true);
+
+  setTimeout(() => {
+    const move = aiMove();
+    if (move) {
+      const [ar, ac] = move;
+      if (!placeStone(ar, ac, WHITE)) {
+        currentTurn = BLACK;
+        updateTurnUI(false);
+        playerEnabled = true;
+      }
+    }
+  }, 320);
+}
+
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width  / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const my = (e.clientY - rect.top)  * scaleY;
+
+  // Snap to nearest intersection
+  const c = Math.round((mx - MARGIN) / CELL);
+  const r = Math.round((my - MARGIN) / CELL);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    // Only place if within ~half-cell
+    const dx = mx - (MARGIN + c*CELL);
+    const dy = my - (MARGIN + r*CELL);
+    if (Math.abs(dx) < CELL*.48 && Math.abs(dy) < CELL*.48)
+      playerPlace(r, c);
+  }
+});
+
+// Hover effect
+canvas.addEventListener('mousemove', (e) => {
+  if (!playerEnabled || gameOver || currentTurn !== BLACK) return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width  / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const my = (e.clientY - rect.top)  * scaleY;
+
+  const c = Math.round((mx - MARGIN) / CELL);
+  const r = Math.round((my - MARGIN) / CELL);
+
+  drawBoard();
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r][c] === EMPTY) {
+    // Ghost stone
+    const x = MARGIN + c * CELL, y = MARGIN + r * CELL;
+    gctx.save();
+    gctx.globalAlpha = .38;
+    gctx.beginPath();
+    gctx.arc(x, y, CELL * .42, 0, Math.PI * 2);
+    gctx.fillStyle = radialBlack(x, y, CELL * .42);
+    gctx.fill();
+    gctx.restore();
+  }
+});
+
+function radialBlack(x, y, R) {
+  const g = gctx.createRadialGradient(x - R*.3, y - R*.3, R*.05, x, y, R);
+  g.addColorStop(0, '#6a6a7a');
+  g.addColorStop(1, '#0d0d1e');
+  return g;
+}
+
+canvas.addEventListener('mouseleave', () => { if (!gameOver) drawBoard(); });
+
+/* ════════════════════════════════════════════════════════
+   END GAME → RESULT SCREEN
+════════════════════════════════════════════════════════ */
+const resultCard    = document.getElementById('result-card');
+const resultEmoji   = document.getElementById('result-emoji');
+const resultHeading = document.getElementById('result-heading');
+const resultSub     = document.getElementById('result-sub');
+
+function endGame(winner) {
+  gameOver = true;
+  playerEnabled = false;
+
+  if (winner === BLACK) {
+    resultCard.style.setProperty('--result-glow',
+      'radial-gradient(circle at 50% 0%, rgba(245,200,66,.2), transparent 60%)');
+    resultCard.style.setProperty('--result-color', '#f5c842');
+    resultEmoji.textContent   = '🏆';
+    resultHeading.textContent = '당신이 이겼습니다!';
+    resultSub.textContent     = '완벽한 수 읽기로 AI를 물리쳤어요. 대단해요!';
+    resultHeading.style.textShadow = '0 0 30px #f5c842';
+    startFireworks();
+  } else if (winner === WHITE) {
+    resultCard.style.setProperty('--result-glow',
+      'radial-gradient(circle at 50% 0%, rgba(120,120,255,.2), transparent 60%)');
+    resultCard.style.setProperty('--result-color', '#8888ff');
+    resultEmoji.textContent   = '💻';
+    resultHeading.textContent = 'AI가 이겼습니다';
+    resultSub.textContent     = '아쉽지만 AI가 한 수 앞섰어요. 다시 도전해보세요!';
+    resultHeading.style.textShadow = '0 0 30px #8888ff';
+    stopFireworks();
+  } else {
+    resultCard.style.setProperty('--result-glow',
+      'radial-gradient(circle at 50% 0%, rgba(80,200,120,.15), transparent 60%)');
+    resultCard.style.setProperty('--result-color', '#50c878');
+    resultEmoji.textContent   = '🤝';
+    resultHeading.textContent = '무승부!';
+    resultSub.textContent     = '팽팽한 접전이었어요. 다시 한 판 어떠세요?';
+    resultHeading.style.textShadow = '0 0 30px #50c878';
+    stopFireworks();
+  }
+
+  setTimeout(() => showScene('result'), 700);
+}
+
+/* ════════════════════════════════════════════════════════
+   FIREWORKS
+════════════════════════════════════════════════════════ */
+const fwCanvas = document.getElementById('result-fireworks');
+const fctx     = fwCanvas.getContext('2d');
+let fwParticles = [], fwRAF = null, fwActive = false;
+
+function resizeFW() {
+  fwCanvas.width  = window.innerWidth;
+  fwCanvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeFW);
+resizeFW();
+
+function launchShell(x, y) {
+  const hue = Math.random() * 360;
+  const N   = 60 + Math.floor(Math.random()*40);
+  for (let i = 0; i < N; i++) {
+    const angle = (i / N) * Math.PI * 2;
+    const speed = 3 + Math.random() * 5;
+    fwParticles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      decay: .012 + Math.random() * .018,
+      r: 2.5 + Math.random() * 2.5,
+      hue: hue + Math.random()*40 - 20,
+    });
+  }
+}
+
+let fwLaunchTimer = null;
+
+function tickFW() {
+  fctx.fillStyle = 'rgba(10,10,24,.18)';
+  fctx.fillRect(0, 0, fwCanvas.width, fwCanvas.height);
+
+  fwParticles = fwParticles.filter(p => p.life > 0);
+  fwParticles.forEach(p => {
+    p.x  += p.vx; p.y += p.vy;
+    p.vy += .09;  // gravity
+    p.vx *= .97; p.vy *= .97;
+    p.life -= p.decay;
+
+    fctx.save();
+    fctx.globalAlpha = Math.max(0, p.life);
+    fctx.beginPath();
+    fctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI*2);
+    fctx.fillStyle = `hsl(${p.hue},95%,65%)`;
+    fctx.shadowColor = `hsl(${p.hue},100%,70%)`;
+    fctx.shadowBlur  = 8;
+    fctx.fill();
+    fctx.restore();
+  });
+  if (fwActive) fwRAF = requestAnimationFrame(tickFW);
+}
+
+function startFireworks() {
+  fwActive = true;
+  fwParticles = [];
+  fctx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+  fwRAF = requestAnimationFrame(tickFW);
+
+  function scheduleLaunch() {
+    if (!fwActive) return;
+    const x = fwCanvas.width  * (.15 + Math.random() * .7);
+    const y = fwCanvas.height * (.1  + Math.random() * .5);
+    launchShell(x, y);
+    fwLaunchTimer = setTimeout(scheduleLaunch, 600 + Math.random()*800);
+  }
+  scheduleLaunch();
+}
+
+function stopFireworks() {
+  fwActive = false;
+  if (fwRAF) cancelAnimationFrame(fwRAF);
+  if (fwLaunchTimer) clearTimeout(fwLaunchTimer);
+  fctx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+  fwParticles = [];
+}
+
+/* ════════════════════════════════════════════════════════
+   BUTTON HANDLERS
+════════════════════════════════════════════════════════ */
+document.getElementById('btn-start').addEventListener('click', () => {
+  showScene('game');
+  initBoard();
+  updateTurnUI(false);
+  drawBoard();
+  stopFireworks();
+});
+
+document.getElementById('btn-restart').addEventListener('click', () => {
+  stopFireworks();
+  showScene('intro');
+});
+
+/* ════════════════════════════════════════════════════════
+   RESPONSIVE CANVAS SCALE
+════════════════════════════════════════════════════════ */
+function scaleCanvas() {
+  const maxW = Math.min(window.innerWidth  - 48, 560);
+  const maxH = Math.min(window.innerHeight - 160, 560);
+  const size = Math.min(maxW, maxH);
+  canvas.style.width  = size + 'px';
+  canvas.style.height = size + 'px';
+}
+window.addEventListener('resize', scaleCanvas);
+scaleCanvas();
+
+/* Initial draw */
+drawBoard();
+</script>
+</body>
+</html>
